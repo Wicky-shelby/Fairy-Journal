@@ -1,0 +1,580 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>🧚✨ Fairy MindSpace Journal</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; }
+    .breathing-circle { transition: all 1s ease-in-out; }
+  </style>
+</head>
+<body>
+  <div id="app"></div>
+
+  <script>
+    // State
+    let state = {
+      entries: [],
+      currentMood: 3,
+      journalText: '',
+      view: 'home',
+      isLocked: false,
+      password: '',
+      tempPassword: '',
+      showPassword: false,
+      darkMode: false,
+      searchTerm: '',
+      selectedTags: [],
+      showBreathing: false,
+      breathingPhase: 'inhale',
+      breathingCount: 4,
+      gratitudeCount: 0,
+      currentPrompt: '',
+      isLoading: true
+    };
+
+    const moods = [
+      { value: 1, emoji: '😢', label: 'Very Sad', color: '#EF4444' },
+      { value: 2, emoji: '😟', label: 'Sad', color: '#F59E0B' },
+      { value: 3, emoji: '😐', label: 'Okay', color: '#FCD34D' },
+      { value: 4, emoji: '🙂', label: 'Good', color: '#84CC16' },
+      { value: 5, emoji: '😄', label: 'Great', color: '#22C55E' }
+    ];
+
+    const tags = ['work', 'relationships', 'health', 'family', 'friends', 'exercise', 'sleep', 'stress', 'achievement', 'gratitude'];
+
+    const quotes = [
+      { quote: "The greatest discovery is that human beings can alter their lives by altering their attitudes.", author: "William James" },
+      { quote: "What we think, we become.", author: "Buddha" },
+      { quote: "Feelings are just visitors. Let them come and go.", author: "Mooji" },
+      { quote: "Between stimulus and response there is a space. In that space is our power to choose.", author: "Viktor Frankl" }
+    ];
+
+    const prompts = ["What made you smile today?", "What are you grateful for?", "What did you learn about yourself?", "What emotion are you feeling?"];
+
+    state.currentPrompt = prompts[Math.floor(Math.random() * prompts.length)];
+    const dailyQuote = quotes[Math.floor(Math.random() * quotes.length)];
+
+    // Storage functions
+    async function loadData() {
+      try {
+        const [entriesResult, passwordResult, darkModeResult, gratitudeResult] = await Promise.all([
+          window.storage.get('entries').catch(() => null),
+          window.storage.get('password').catch(() => null),
+          window.storage.get('darkMode').catch(() => null),
+          window.storage.get('gratitudeCount').catch(() => null)
+        ]);
+
+        if (entriesResult?.value) state.entries = JSON.parse(entriesResult.value);
+        if (passwordResult?.value) {
+          state.password = passwordResult.value;
+          state.isLocked = true;
+        }
+        if (darkModeResult?.value) state.darkMode = JSON.parse(darkModeResult.value);
+        if (gratitudeResult?.value) state.gratitudeCount = parseInt(gratitudeResult.value);
+        
+        state.isLoading = false;
+        render();
+      } catch (error) {
+        console.error('Load error:', error);
+        state.isLoading = false;
+        render();
+      }
+    }
+
+    async function saveToStorage(key, value) {
+      try {
+        await window.storage.set(key, value);
+      } catch (error) {
+        console.error('Save error:', error);
+      }
+    }
+
+    // Breathing timer
+    let breathingTimer;
+    function startBreathing() {
+      if (breathingTimer) clearInterval(breathingTimer);
+      breathingTimer = setInterval(() => {
+        if (!state.showBreathing) {
+          clearInterval(breathingTimer);
+          return;
+        }
+        if (state.breathingPhase === 'inhale') {
+          if (state.breathingCount > 1) {
+            state.breathingCount--;
+          } else {
+            state.breathingPhase = 'hold';
+            state.breathingCount = 7;
+          }
+        } else if (state.breathingPhase === 'hold') {
+          if (state.breathingCount > 1) {
+            state.breathingCount--;
+          } else {
+            state.breathingPhase = 'exhale';
+            state.breathingCount = 8;
+          }
+        } else {
+          if (state.breathingCount > 1) {
+            state.breathingCount--;
+          } else {
+            state.breathingPhase = 'inhale';
+            state.breathingCount = 4;
+          }
+        }
+        render();
+      }, 1000);
+    }
+
+    // Functions
+    async function saveEntry() {
+      if (!state.journalText.trim()) return alert('Please write something!');
+      const entry = {
+        id: Date.now(),
+        mood: state.currentMood,
+        text: state.journalText,
+        tags: state.selectedTags,
+        date: new Date().toISOString()
+      };
+      state.entries.unshift(entry);
+      await saveToStorage('entries', JSON.stringify(state.entries));
+      
+      if (state.journalText.toLowerCase().includes('grateful') || state.selectedTags.includes('gratitude')) {
+        state.gratitudeCount++;
+        await saveToStorage('gratitudeCount', state.gratitudeCount.toString());
+      }
+      
+      state.journalText = '';
+      state.currentMood = 3;
+      state.selectedTags = [];
+      state.currentPrompt = prompts[Math.floor(Math.random() * prompts.length)];
+      alert('Entry saved! 🎉');
+      render();
+    }
+
+    function toggleTag(tag) {
+      if (state.selectedTags.includes(tag)) {
+        state.selectedTags = state.selectedTags.filter(t => t !== tag);
+      } else {
+        state.selectedTags.push(tag);
+      }
+      render();
+    }
+
+    function exportData() {
+      const blob = new Blob([JSON.stringify(state.entries, null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'mood-journal.json';
+      a.click();
+      URL.revokeObjectURL(url);
+    }
+
+    async function deleteData() {
+      if (confirm('Delete all entries? This cannot be undone!')) {
+        state.entries = [];
+        state.password = '';
+        state.gratitudeCount = 0;
+        try {
+          await Promise.all([
+            window.storage.delete('entries').catch(() => {}),
+            window.storage.delete('password').catch(() => {}),
+            window.storage.delete('gratitudeCount').catch(() => {}),
+            window.storage.delete('darkMode').catch(() => {})
+          ]);
+        } catch (error) {
+          console.error('Delete error:', error);
+        }
+        alert('All data deleted!');
+        render();
+      }
+    }
+
+    async function setPassword() {
+      if (state.tempPassword.length < 4) return alert('Password must be 4+ characters');
+      state.password = state.tempPassword;
+      state.isLocked = true;
+      state.tempPassword = '';
+      await saveToStorage('password', state.password);
+      alert('Password set!');
+      render();
+    }
+
+    function unlock() {
+      if (state.tempPassword === state.password) {
+        state.isLocked = false;
+        state.tempPassword = '';
+        render();
+      } else {
+        alert('Incorrect password!');
+        state.tempPassword = '';
+        render();
+      }
+    }
+
+    async function toggleDarkMode() {
+      state.darkMode = !state.darkMode;
+      await saveToStorage('darkMode', JSON.stringify(state.darkMode));
+      render();
+    }
+
+    async function removePassword() {
+      state.password = '';
+      try {
+        await window.storage.delete('password');
+      } catch (error) {
+        console.error('Error removing password:', error);
+      }
+      alert('Password removed');
+      render();
+    }
+
+    function getStreak() {
+      if (!state.entries.length) return 0;
+      let s = 1;
+      const sorted = [...state.entries].sort((a, b) => new Date(b.date) - new Date(a.date));
+      const today = new Date().setHours(0, 0, 0, 0);
+      const last = new Date(sorted[0].date).setHours(0, 0, 0, 0);
+      if (today - last > 86400000) return 0;
+      for (let i = 1; i < sorted.length; i++) {
+        const curr = new Date(sorted[i - 1].date).setHours(0, 0, 0, 0);
+        const prev = new Date(sorted[i].date).setHours(0, 0, 0, 0);
+        if (curr - prev === 86400000) s++;
+        else if (curr - prev > 86400000) break;
+      }
+      return s;
+    }
+
+    function getAvg() {
+      return !state.entries.length ? 3 : (state.entries.reduce((a, e) => a + e.mood, 0) / state.entries.length).toFixed(1);
+    }
+
+    function getRecent() {
+      return state.entries.slice(0, 7).reverse();
+    }
+
+    function getFiltered() {
+      return state.entries.filter(e => e.text?.toLowerCase().includes(state.searchTerm.toLowerCase()));
+    }
+
+    // Icons
+    const icons = {
+      lock: '<svg width="24" height="24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0110 0v4"/></svg>',
+      sun: '<svg width="20" height="20" fill="currentColor"><circle cx="10" cy="10" r="4"/><path d="M10 0v2m0 16v2M0 10h2m16 0h2M3.5 3.5l1.4 1.4m11.2 11.2l1.4 1.4M3.5 16.5l1.4-1.4m11.2-11.2l1.4-1.4"/></svg>',
+      moon: '<svg width="20" height="20" fill="currentColor"><path d="M21 12.79A9 9 0 1111.21 3 7 7 0 0021 12.79z"/></svg>',
+      shield: '<svg width="16" height="16" fill="currentColor"><path d="M8 0L0 3v6c0 5.55 3.84 10.74 8 12 4.16-1.26 8-6.45 8-12V3l-8-3z"/></svg>',
+      fire: '<svg width="24" height="24" fill="currentColor"><path d="M8.5 14.5A2.5 2.5 0 0011 12c0-1.38-.5-2-1-3-1.072-2.143-.224-4.054 2-6 .5 2.5 2 4.9 4 6.5 2 1.6 3 3.5 3 5.5a7 7 0 11-14 0c0-1.153.433-2.294 1-3a2.5 2.5 0 012.5 2.5z"/></svg>',
+      twitter: '<svg width="18" height="18" fill="currentColor"><path d="M23 3a10.9 10.9 0 01-3.14 1.53 4.48 4.48 0 00-7.86 3v1A10.66 10.66 0 013 4s-4 9 5 13a11.64 11.64 0 01-7 2c9 5 20 0 20-11.5a4.5 4.5 0 00-.08-.83A7.72 7.72 0 0023 3z"/></svg>'
+    };
+
+    // Render function
+    function render() {
+      const app = document.getElementById('app');
+      const bg = state.darkMode ? 'bg-gradient-to-br from-gray-900 to-gray-800' : 'bg-gradient-to-br from-sky-100 to-cyan-50';
+      const card = state.darkMode ? 'bg-gray-800 border-gray-700' : 'bg-white border-sky-200';
+      const txt = state.darkMode ? 'text-gray-100' : 'text-gray-800';
+      const txt2 = state.darkMode ? 'text-gray-300' : 'text-gray-600';
+
+      if (state.isLoading) {
+        app.innerHTML = `
+          <div class="min-h-screen ${bg} flex items-center justify-center">
+            <div class="text-center">
+              <div class="text-6xl mb-4">🧚✨</div>
+              <p class="${txt} text-xl">Loading your journal...</p>
+            </div>
+          </div>
+        `;
+        return;
+      }
+
+      if (state.isLocked) {
+        app.innerHTML = `
+          <div class="min-h-screen ${bg} flex items-center justify-center p-4">
+            <div class="${card} rounded-3xl shadow-2xl p-8 max-w-md w-full border">
+              <div class="text-center mb-6">
+                <div class="bg-sky-100 w-20 h-20 rounded-full flex items-center justify-center mx-auto mb-4">
+                  ${icons.lock}
+                </div>
+                <h2 class="text-2xl font-bold ${txt}">Private Journal</h2>
+              </div>
+              <input 
+                type="${state.showPassword ? 'text' : 'password'}" 
+                id="passwordInput"
+                placeholder="Enter password" 
+                class="w-full px-4 py-3 border-2 rounded-xl mb-4 ${state.darkMode ? 'bg-gray-700 text-white' : ''}"
+              />
+              <button onclick="unlock()" class="w-full bg-gradient-to-r from-sky-500 to-blue-600 text-white py-3 rounded-xl font-semibold">Unlock</button>
+            </div>
+          </div>
+        `;
+        document.getElementById('passwordInput').addEventListener('input', (e) => {
+          state.tempPassword = e.target.value;
+        });
+        document.getElementById('passwordInput').addEventListener('keypress', (e) => {
+          if (e.key === 'Enter') unlock();
+        });
+        return;
+      }
+
+      let content = '';
+
+      if (state.view === 'home') {
+        content = `
+          <div class="space-y-6">
+            <div class="bg-gradient-to-r from-sky-500 to-blue-600 rounded-3xl shadow-xl p-6 text-white">
+              <p class="text-lg mb-2">"${dailyQuote.quote}"</p>
+              <p class="text-sky-100 text-sm">— ${dailyQuote.author}</p>
+            </div>
+            <div class="${card} rounded-3xl shadow-xl p-6 border">
+              <h2 class="text-xl font-bold ${txt} mb-4">How are you feeling?</h2>
+              <div class="flex justify-between mb-6 gap-2">
+                ${moods.map(m => `
+                  <button onclick="state.currentMood = ${m.value}; render();" class="flex flex-col items-center p-3 rounded-2xl transition ${state.currentMood === m.value ? 'bg-sky-100 scale-110' : ''}">
+                    <span class="text-3xl mb-2">${m.emoji}</span>
+                    <span class="text-xs ${txt2}">${m.label}</span>
+                  </button>
+                `).join('')}
+              </div>
+              <label class="block text-sm font-semibold ${txt} mb-2">${state.currentPrompt}</label>
+              <textarea 
+                id="journalInput"
+                placeholder="Your thoughts are safe here..." 
+                class="w-full h-32 px-4 py-3 border-2 rounded-2xl focus:outline-none resize-none ${state.darkMode ? 'bg-gray-700 text-white' : ''}"
+              >${state.journalText}</textarea>
+              <div class="my-4">
+                <label class="block text-sm font-semibold ${txt} mb-2">Tags</label>
+                <div class="flex flex-wrap gap-2">
+                  ${tags.map(t => `
+                    <button onclick="toggleTag('${t}')" class="px-3 py-1 rounded-full text-sm ${state.selectedTags.includes(t) ? 'bg-sky-500 text-white' : state.darkMode ? 'bg-gray-700' : 'bg-gray-200'}">${t}</button>
+                  `).join('')}
+                </div>
+              </div>
+              <button onclick="saveEntry()" class="w-full py-3 rounded-2xl font-semibold ${state.journalText.trim() ? 'bg-gradient-to-r from-sky-500 to-blue-600 text-white' : 'bg-gray-300 text-gray-500'}">Save Entry</button>
+            </div>
+            ${state.gratitudeCount > 0 ? `
+              <div class="${card} rounded-3xl shadow-xl p-6 border">
+                <h3 class="font-bold ${txt} mb-2">✨ Gratitude Journey</h3>
+                <p class="${txt2}">You've expressed gratitude ${state.gratitudeCount} times! 🌟</p>
+              </div>
+            ` : ''}
+          </div>
+        `;
+      } else if (state.view === 'breathing') {
+        content = `
+          <div class="${card} rounded-3xl shadow-xl p-8 border text-center">
+            <h2 class="text-2xl font-bold ${txt} mb-4">🌊 4-7-8 Breathing</h2>
+            <p class="${txt2} mb-8">A calming technique to reduce anxiety</p>
+            <div class="mb-8">
+              <div class="breathing-circle w-48 h-48 mx-auto rounded-full flex items-center justify-center text-6xl font-bold ${
+                state.breathingPhase === 'inhale' ? 'bg-sky-200 scale-110' : 
+                state.breathingPhase === 'hold' ? 'bg-blue-200 scale-110' : 
+                'bg-cyan-200 scale-90'
+              }">${state.breathingCount}</div>
+              <p class="text-2xl font-semibold mt-6 ${txt}">
+                ${state.breathingPhase === 'inhale' ? '🌊 Breathe In' : state.breathingPhase === 'hold' ? '⏸️ Hold' : '💨 Breathe Out'}
+              </p>
+            </div>
+            <button onclick="state.showBreathing = !state.showBreathing; state.breathingPhase = 'inhale'; state.breathingCount = 4; startBreathing(); render();" class="px-8 py-3 rounded-xl font-semibold ${state.showBreathing ? 'bg-red-600 text-white' : 'bg-gradient-to-r from-sky-500 to-blue-600 text-white'}">
+              ${state.showBreathing ? 'Stop' : 'Start'}
+            </button>
+          </div>
+        `;
+      } else if (state.view === 'insights') {
+        content = `
+          <div class="${card} rounded-3xl shadow-xl p-6 border">
+            <h2 class="text-xl font-bold ${txt} mb-4">📊 Insights</h2>
+            <div class="grid grid-cols-3 gap-4 mb-6">
+              <div class="${state.darkMode ? 'bg-sky-900' : 'bg-sky-50'} p-4 rounded-2xl">
+                <div class="text-3xl font-bold text-sky-600">${getAvg()}</div>
+                <div class="text-sm ${txt2}">Avg Mood</div>
+              </div>
+              <div class="${state.darkMode ? 'bg-blue-900' : 'bg-blue-50'} p-4 rounded-2xl">
+                <div class="text-3xl font-bold text-blue-600">${state.entries.length}</div>
+                <div class="text-sm ${txt2}">Entries</div>
+              </div>
+              <div class="${state.darkMode ? 'bg-orange-900' : 'bg-orange-50'} p-4 rounded-2xl">
+                <div class="text-3xl font-bold text-orange-600">${getStreak()}</div>
+                <div class="text-sm ${txt2}">Streak</div>
+              </div>
+            </div>
+            <h3 class="font-semibold ${txt} mb-3">Last 7 Days</h3>
+            <div class="flex items-end justify-between h-48 gap-2">
+              ${getRecent().length ? getRecent().map((e, i) => {
+                const m = moods.find(x => x.value === e.mood);
+                return `
+                  <div class="flex-1 flex flex-col items-center">
+                    <div class="w-full rounded-t-xl" style="height: ${(e.mood / 5) * 100}%; background-color: ${m?.color}; min-height: 20%;"></div>
+                    <span class="text-2xl mt-2">${m?.emoji}</span>
+                  </div>
+                `;
+              }).join('') : `<div class="w-full text-center ${txt2}">No entries yet</div>`}
+            </div>
+          </div>
+        `;
+      } else if (state.view === 'history') {
+        const filtered = getFiltered();
+        content = `
+          <div class="${card} rounded-3xl shadow-xl p-6 border">
+            <div class="flex items-center justify-between mb-4 flex-wrap gap-4">
+              <h2 class="text-xl font-bold ${txt}">📅 History</h2>
+              <input 
+                type="text" 
+                id="searchInput"
+                placeholder="Search..." 
+                class="px-4 py-2 border-2 rounded-xl ${state.darkMode ? 'bg-gray-700 text-white' : ''}"
+              />
+            </div>
+            ${!filtered.length ? `
+              <div class="text-center py-12">
+                <div class="text-6xl mb-4">📝</div>
+                <p class="${txt2}">No entries yet</p>
+              </div>
+            ` : `
+              <div class="space-y-4 max-h-96 overflow-y-auto">
+                ${filtered.map(e => {
+                  const m = moods.find(x => x.value === e.mood);
+                  return `
+                    <div class="border-l-4 pl-4 py-3 rounded-r-2xl ${state.darkMode ? 'bg-gray-700' : 'bg-gray-50'}" style="border-color: ${m?.color}">
+                      <div class="flex items-center gap-2 mb-2 flex-wrap">
+                        <span class="text-2xl">${m?.emoji}</span>
+                        <span class="font-semibold ${txt}">${m?.label}</span>
+                        ${e.tags?.map(t => `<span class="text-xs px-2 py-1 bg-sky-200 rounded-full">${t}</span>`).join('') || ''}
+                        <span class="text-sm ${txt2} ml-auto">${new Date(e.date).toLocaleDateString()}</span>
+                      </div>
+                      <p class="${txt}">${e.text}</p>
+                    </div>
+                  `;
+                }).join('')}
+              </div>
+            `}
+          </div>
+        `;
+      } else if (state.view === 'privacy') {
+        content = `
+          <div class="${card} rounded-3xl shadow-xl p-6 border">
+            <h2 class="text-xl font-bold ${txt} mb-4">🛡️ Privacy</h2>
+            <div class="${state.darkMode ? 'bg-green-900' : 'bg-green-50'} border-2 border-green-200 p-5 rounded-2xl mb-6">
+              <h3 class="font-bold ${state.darkMode ? 'text-green-300' : 'text-green-800'} mb-3">Your Privacy is Guaranteed</h3>
+              <ul class="space-y-2 text-sm ${state.darkMode ? 'text-green-200' : 'text-green-700'}">
+                <li>✓ All data stored securely</li>
+                <li>✓ Zero server uploads</li>
+                <li>✓ No tracking</li>
+                <li>✓ You control your data</li>
+              </ul>
+            </div>
+            <div class="space-y-4">
+              <div>
+                <h3 class="font-semibold ${txt} mb-3">Password Protection</h3>
+                ${state.password ? `
+                  <div class="${state.darkMode ? 'bg-sky-900' : 'bg-sky-50'} p-4 rounded-2xl">
+                    <p class="text-sm ${state.darkMode ? 'text-sky-200' : 'text-sky-700'} mb-2">✓ Password active</p>
+                    <button onclick="removePassword()" class="text-sm text-sky-600 hover:text-sky-700 font-semibold">Remove Password</button>
+                  </div>
+                ` : `
+                  <div>
+                    <input type="password" id="newPasswordInput" placeholder="Create password (4+ chars)" class="w-full px-4 py-3 border-2 rounded-xl mb-2 ${state.darkMode ? 'bg-gray-700 text-white' : ''}" />
+                    <button onclick="setPassword()" class="w-full bg-gradient-to-r from-sky-500 to-blue-600 text-white py-3 rounded-xl font-semibold">Enable Password</button>
+                  </div>
+                `}
+              </div>
+              <div>
+                <h3 class="font-semibold ${txt} mb-3">Data Management</h3>
+                <div class="space-y-3">
+                  <button onclick="exportData()" class="w-full flex items-center justify-center gap-2 bg-blue-600 text-white py-3 rounded-xl font-semibold hover:bg-blue-700">📥 Export Data</button>
+                  <button onclick="deleteData()" class="w-full flex items-center justify-center gap-2 bg-red-600 text-white py-3 rounded-xl font-semibold hover:bg-red-700">🗑️ Delete All Data</button>
+                </div>
+              </div>
+            </div>
+          </div>
+        `;
+      }
+
+      app.innerHTML = `
+        <div class="min-h-screen ${bg} p-4">
+          <div class="max-w-4xl mx-auto">
+            <div class="${card} rounded-3xl shadow-xl p-6 mb-6 border">
+              <div class="flex justify-between items-start flex-wrap gap-4">
+                <div>
+                  <h1 class="text-3xl font-bold bg-gradient-to-r from-sky-500 to-blue-600 bg-clip-text text-transparent mb-2">🧚✨ Fairy MindSpace Journal</h1>
+                  <p class="${txt2}">Your private sanctuary for mental wellness • Dedicated to Fairblock</p>
+                  <a href="https://x.com/wickythetrapgod" target="_blank" class="inline-flex items-center gap-1 mt-2 text-sky-600 hover:text-sky-700 font-semibold text-sm">
+                    ${icons.twitter} @wickythetrapgod
+                  </a>
+                </div>
+                <div class="flex gap-2">
+                  <div class="bg-green-100 px-3 py-1 rounded-full text-xs flex items-center gap-1">
+                    ${icons.shield}
+                    <span class="text-green-700 font-semibold">100% Private</span>
+                  </div>
+                  <button onclick="toggleDarkMode()" class="p-2 rounded-full ${state.darkMode ? 'bg-yellow-500' : 'bg-gray-200'} hover:opacity-80">
+                    ${state.darkMode ? icons.sun : icons.moon}
+                  </button>
+                  ${state.password ? `<button onclick="state.isLocked = true; render();" class="p-2 rounded-full bg-purple-200 hover:bg-purple-300">${icons.lock}</button>` : ''}
+                </div>
+              </div>
+              ${getStreak() > 0 ? `
+                <div class="mt-4 bg-gradient-to-r from-sky-100 to-blue-100 p-3 rounded-2xl flex items-center gap-2">
+                  ${icons.fire}
+                  <span class="font-bold ${txt}">${getStreak()} Day Streak! 🔥</span>
+                </div>
+              ` : ''}
+            </div>
+
+            <div class="flex gap-2 mb-6 overflow-x-auto pb-2">
+              ${['home', 'breathing', 'insights', 'history', 'privacy'].map(v => `
+                <button onclick="state.view = '${v}'; render();" class="px-4 py-2.5 rounded-xl font-semibold whitespace-nowrap transition ${state.view === v ? 'bg-gradient-to-r from-sky-500 to-blue-600 text-white' : `${card} border hover:bg-sky-50`}">
+                  ${v.charAt(0).toUpperCase() + v.slice(1)}
+                </button>
+              `).join('')}
+            </div>
+
+            ${content}
+
+            <div class="${card} rounded-3xl shadow-xl p-6 mt-6 border text-center">
+              <p class="${txt2} text-sm mb-2">Built with 💙 for mental wellness</p>
+              <a href="https://x.com/wickythetrapgod" target="_blank" class="inline-flex items-center gap-2 text-sky-600 hover:text-sky-700 font-semibold">
+                ${icons.twitter} Follow @wickythetrapgod on X
+              </a>
+            </div>
+          </div>
+        </div>
+      `;
+
+      // Add event listeners after render
+      if (state.view === 'home') {
+        const journalInput = document.getElementById('journalInput');
+        if (journalInput) {
+          journalInput.addEventListener('input', (e) => {
+            state.journalText = e.target.value;
+          });
+        }
+      }
+
+      if (state.view === 'history') {
+        const searchInput = document.getElementById('searchInput');
+        if (searchInput) {
+          searchInput.value = state.searchTerm;
+          searchInput.addEventListener('input', (e) => {
+            state.searchTerm = e.target.value;
+            render();
+          });
+        }
+      }
+
+      if (state.view === 'privacy' && !state.password) {
+        const newPasswordInput = document.getElementById('newPasswordInput');
+        if (newPasswordInput) {
+          newPasswordInput.addEventListener('input', (e) => {
+            state.tempPassword = e.target.value;
+          });
+        }
+      }
+    }
+
+    // Initialize
+    loadData();
+  </script>
+</body>
+</html>
